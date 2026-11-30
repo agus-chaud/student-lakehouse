@@ -2,14 +2,14 @@
 
 Pipeline batch que convierte los viajes crudos de taxis amarillos de Nueva York en tablas listas para responder preguntas de negocio: **¿en qué horarios se concentra la demanda?, ¿qué zonas y rutas mueven más viajes e ingresos?, ¿cómo cambian las propinas según la forma de pago?**, etc.
 
-Cada mes de datos llega solo a esas tablas, de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada. Hoy tiene cargado **todo 2024: ~35,6 millones de viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**.
+Cada mes de datos llega solo a esas tablas, de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: ~35,6 millones de viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**.
 
 ## Hallazgos clave
 
 - **Todo 2024 en ~5 minutos:** 12 ejecuciones mensuales, **36 de 36 tareas en verde**.
 - **Polars contra pandas, medido:** en la limpieza, **~25 % más rápido y ~30 % menos memoria** sobre 2,7 M de viajes.
 - **Un bug silencioso, encontrado comparando versiones:** pandas convertía en nulo una zona llamada literalmente **"N/A"** y perdía **9.101 viajes** en el análisis de rutas.
-- **Idempotente por mes:** reprocesar un mes deja el mismo resultado. Enero dio **749 filas / 2.724.160 viajes** antes y después del rediseño.
+- **Probado con una falla real:** apagué el almacenamiento a mitad de una ejecución; Airflow reintentó solo a los 2 minutos y los conteos quedaron idénticos (**747 filas / 3.036.554 viajes** en marzo), sin duplicados.
 
 ## El problema
 
@@ -48,6 +48,8 @@ Un script que descarga, limpia y resume todo de una vez se rompe en cuanto algo 
 
 Corre con CeleryExecutor (scheduler, worker y Redis) sobre una imagen propia, `airflow-polars:latest`, porque la oficial no trae Polars.
 
+**¿Cómo se sabe qué pasó en cada ejecución?** Cada etapa escribe una fila en la tabla `pipeline_runs` de PostgreSQL: mes, etapa, intento, estado, filas que entraron y salieron, descartes, duración y error. "¿Qué falló anoche?" se responde con un `SELECT`, sin entrar a los logs.
+
 ---
 
 ## Decisiones técnicas
@@ -58,7 +60,7 @@ Corre con CeleryExecutor (scheduler, worker y Redis) sobre una imagen propia, `a
 | `extract.py` | Descargar a Bronze y validar |
 | `silver/` | Limpiar y enriquecer |
 | `gold.py` + `load.py` | Agregar las 6 tablas y cargarlas a PostgreSQL |
-| `utils.py` | Configuración, secretos, período, logs y métricas |
+| `utils.py` + `run_log.py` | Configuración, secretos, período, métricas y registro de ejecuciones |
 | `main.py` | Elegir qué etapas correr y para qué año y mes |
 
 **Por qué:** cada etapa se corrige y se prueba sola, y `main.py` permite correr etapas sueltas (`--stages gold --year 2024 --month 3`). Eso es lo que hace posible un DAG de 3 tareas reintentables. Los errores **se propagan** en vez de esconderse, así Airflow marca la tarea en rojo y reintenta.
@@ -83,6 +85,10 @@ Al pasar el DAG a mensual, Airflow no creó ninguna ejecución de 2024. El catch
 El `.env` sale de Git y queda un `.env.example` sin valores. Si falta una credencial, el pipeline frena con un mensaje claro.
 **Por qué:** las credenciales no se versionan. Las versiones viejas siguen en el historial; como son de contenedores locales de práctica, no las roté.
 
+### 7. Registro de ejecuciones (observabilidad)
+Cada etapa escribe su fila en `pipeline_runs` **siempre**, salga bien o mal, en una conexión propia, fuera de la transacción de Gold. Si registrar falla, solo se avisa en el log.
+**Por qué:** el registro sirve justamente cuando algo sale mal. Si estuviera dentro de la transacción, una carga deshecha borraría también la fila que dice "falló". Y registrar nunca debe tapar el error real. En su primera prueba mostró el intento fallido con su error y, debajo, el reintento exitoso; y que marzo descartó el **15,2 %** de los viajes, contra el 8,1 % de enero.
+
 ---
 
 ## Resultados
@@ -94,6 +100,7 @@ El `.env` sale de Git y queda un `.env.example` sin valores. Si falta una creden
 | Silver: pandas contra Polars | ~5,9 s → ~4,4 s · ~1.150 MB → ~800 MB | Ejecución en paralelo y menos copias en memoria |
 | Calidad (enero) | 240.464 de 2.964.624 viajes descartados (8,1 %) | Se filtran registros físicamente imposibles |
 | Consistencia | 23.259 contra 23.528 rutas | Bug de pandas con "N/A"; Bronze intacto permitió probarlo |
+| Falla real (marzo) | MinIO apagado 30 s: intento fallido + reintento automático OK; Gold sin cambios | Reintentos seguros gracias a la carga idempotente |
 
 ## Estructura
 
@@ -101,7 +108,7 @@ El `.env` sale de Git y queda un `.env.example` sin valores. Si falta una creden
 student-lakehouse/
 ├── dags/
 │   ├── dag_etl_pipeline_polars.py   # DAG mensual de 3 tareas
-│   └── etl_pipeline_polars/         # Pipeline: config.yml, extract, silver/, gold, load, utils, main
+│   └── etl_pipeline_polars/         # Pipeline: config.yml, extract, silver/, gold, load, run_log, utils, main
 ├── nivel-0/                         # Las mismas capas en SQL (raw/curated, vistas, índices)
 ├── nivel-1/                         # Primera versión en Python + pandas
 ├── nivel-2/
@@ -128,12 +135,17 @@ Abrí Airflow en el puerto `7777` y activá `etl_pipeline_polars`. Para recupera
 docker exec student-lakehouse-airflow-scheduler-1 airflow dags backfill -s 2024-01-01 -e 2024-12-01 etl_pipeline_polars
 ```
 
+Para ver el registro de ejecuciones:
+
+```bash
+docker exec postgres-container psql -U postgres -c "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 10;"
+```
+
 > La imagen oficial de MinIO ya no se puede descargar; se usa `bitnamilegacy/minio`, que no trae la consola web.
 
 ## Limitaciones y próximos pasos
 
-- **El reintento no se probó con una falla real**, por ejemplo apagando MinIO a mitad de una ejecución.
-- **No hay registro propio de ejecuciones** (filas, descartes, duración): hoy queda solo en los logs. Próximo paso: una tabla `pipeline_runs`.
+- **Sin alertas:** `pipeline_runs` registra las fallas, pero nadie recibe un aviso. Próximo paso natural: un mail o mensaje cuando una etapa queda en `failed`.
 - **El rango termina en diciembre de 2024.** Para datos nuevos haría falta un sensor que espere el archivo, porque la fuente publica con ~2 meses de demora.
 - **Sin tests automatizados:** la validación hoy es por conteos y comparación entre versiones.
 - **Versiones sin fijar** en la imagen de Airflow, y el `docker-compose.yml` trae servicios que este pipeline no usa (Kafka, Flink, Spark, dbt).
