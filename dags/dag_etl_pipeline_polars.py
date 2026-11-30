@@ -23,14 +23,19 @@ from etl_pipeline_polars.main import run_pipeline
 from etl_pipeline_polars.utils import load_config
 
 
-def _run_stage(stage, config_path, data_interval_start, **_):
-    """Corre una etapa para el año y mes del intervalo de esta ejecución."""
+def _run_stage(stage, config_path, data_interval_start, run_id, ti, **_):
+    """Corre una etapa para el año y mes del intervalo de esta ejecución.
+
+    Pasa el id de la ejecución y el número de intento para que el registro
+    en pipeline_runs muestre cada intento (el fallido y su reintento).
+    """
     cfg = load_config(config_path)
     run_pipeline(
         cfg,
         stages=[stage],
         year=data_interval_start.year,
         month=data_interval_start.month,
+        run_context={"airflow_run_id": run_id, "try_number": ti.try_number},
     )
 
 
