@@ -1,16 +1,18 @@
-apache-airflow-providers-google
-psycopg2-binary
-pandas
-sqlalchemy
-boto3
-pyyaml
-polars[pyarrow]
-pyarrow
-jupysql
-psycopg
-pandasql
-fastparquet
-pgcli
-minio
-python-dotenv
-requests
+# Versiones fijas: las mismas que corrieron el backfill de 2024 y la prueba de falla real.
+# Para actualizar una librería: cambiar el número, reconstruir la imagen y volver a probar.
+apache-airflow-providers-google==20.0.0
+psycopg2-binary==2.9.11
+pandas==2.1.4
+sqlalchemy==1.4.54
+boto3==1.42.61
+pyyaml==6.0.3
+polars[pyarrow]==2.2.0
+pyarrow==22.0.0
+jupysql==0.11.1
+psycopg==3.3.9
+pandasql==0.7.3
+fastparquet==2026.9.0
+pgcli==4.7.1
+minio==7.2.20
+python-dotenv==1.2.2
+requests==2.32.5
