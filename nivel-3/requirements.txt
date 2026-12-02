@@ -1,0 +1,7 @@
+duckdb
+polars[pyarrow]
+pyarrow
+boto3
+python-dotenv
+psycopg2-binary
+pyyaml
