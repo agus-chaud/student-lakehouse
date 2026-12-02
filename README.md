@@ -129,6 +129,13 @@ docker build -t airflow-polars:latest -f nivel-2/airflow-image/Dockerfile nivel-
 docker compose up -d postgres postgres-2 redis minio airflow-init airflow-scheduler airflow-worker airflow-webserver airflow-triggerer
 ```
 
+Al prender el Codespace, y antes de apagarlo:
+
+```bash
+scripts/lakehouse.sh up      # levanta lo que falte y espera a que todo esté sano
+scripts/lakehouse.sh down    # detiene todo prolijo, sin borrar datos
+```
+
 Abrí Airflow en el puerto `7777` y activá `etl_pipeline_polars`. Para recuperar todo 2024:
 
 ```bash

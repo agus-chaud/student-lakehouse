@@ -90,7 +90,8 @@ Una fila por etapa, salga bien o mal (`run_log.py`, llamado desde `run_pipeline`
 2. Si la imagen no existe (Codespace nuevo): `docker build -t airflow-polars:latest -f nivel-2/airflow-image/Dockerfile nivel-2/airflow-image/`.
 3. Levantar solo lo necesario: `docker compose up -d postgres postgres-2 redis minio airflow-init airflow-scheduler airflow-worker airflow-webserver airflow-triggerer`.
 4. Airflow en el puerto `7777`. Backfill de 2024: `docker exec student-lakehouse-airflow-scheduler-1 airflow dags backfill -s 2024-01-01 -e 2024-12-01 etl_pipeline_polars`.
-5. Revisar el registro: `docker exec postgres-container psql -U postgres -c "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 10;"`.
+5. **Antes de apagar el Codespace:** `scripts/lakehouse.sh down`. **Al prenderlo:** `scripts/lakehouse.sh up`. El Codespace corre Docker dentro de un contenedor (docker-in-docker): si se apaga sin detener los servicios, Docker muere de golpe y al volver algunos contenedores pueden no arrancar (código 128, visto en MinIO y en el worker el 2026-12-02, con errores `layer not mounted` en `/tmp/dockerd.log`). Con el apagado prolijo, el arranque siguiente quedó limpio. `up` es idempotente.
+6. Revisar el registro: `docker exec postgres-container psql -U postgres -c "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 10;"`.
 
 ## 7. Mapa de carpetas
 
