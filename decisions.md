@@ -35,6 +35,8 @@ los dos archivos.
 | DEC-019 | transversal | DuckDB → Polars por Arrow con `rechunk=False` (15× más rápido, 9× menos RAM) |
 | DEC-020 | evaluacion | Medir memoria con el pico del proceso, sobre Silver, en procesos separados |
 | DEC-021 | calidad-datos | Descartar en Silver los viajes fuera de su mes (414; 366 días en 2024) |
+| DEC-022 | evaluacion | Benchmark con el mismo SQL, mismas filas verificadas y desglose red / lectura / motor |
+| DEC-023 | trazabilidad | README y ESTADO al día en cada cierre, con cifras consultadas (35.634.338 viajes) |
 
 ---
 
@@ -47,7 +49,6 @@ los dos archivos.
 | Alertas cuando una etapa queda en `failed` (hoy solo se registra en `pipeline_runs`) | despliegue |
 | Tests automatizados del pipeline (hoy se valida por conteos y comparación entre versiones) | transversal |
 | Servicios sin usar en `docker-compose.yml` (Kafka, Flink, Spark, dbt): quitarlos o dejarlos para los niveles siguientes | setup |
-| Actualizar `README.md` y `ESTADO_PROYECTO.md`: siguen diciendo ~35,6 M sin la corrección de DEC-021 y "versiones sin fijar" pese a DEC-014 | trazabilidad |
 
 ---
 
@@ -94,5 +95,9 @@ los dos archivos.
 **DEC-020 — Cómo medir memoria.** Pico de RAM del proceso, en procesos separados, 3 repeticiones, sobre un mes de Silver. **Por qué:** `tracemalloc` no ve la memoria de DuckDB ni de Arrow, y con 253 filas la diferencia no se nota. **Regla:** medir memoria con algo que vea todo el proceso, con repeticiones y un volumen representativo que entre en la máquina.
 
 **DEC-021 — Viajes fuera de su mes.** Silver descarta los viajes que no empiezan en el mes procesado; se reprocesó 2024 (12/12 en verde). **Por qué:** 414 viajes con fechas de 2002 a 2026 hacían que 2024 tuviera 419 días en Gold; ahora 35.634.338 viajes, 366 días y MinIO = PostgreSQL. **Regla:** si un archivo representa un período, validar en Silver que cada registro pertenezca a él; probar en un mes antes de reprocesar todo.
+
+**DEC-022 — Benchmark bien medido.** Las dos bases corren el mismo SQL desde un solo archivo, se verifica que den las mismas filas y el tiempo se separa en red, lectura y motor. **Por qué:** sin verificar, DuckDB daba 1 centavo de más en 24 filas por redondear dos veces; y con los motores en igualdad, en un ranking de 306 mil filas DuckDB tardó ~50 ms contra ~1 s de PostgreSQL, mientras que en tablas chicas los dos tardan 1–4 ms. **Regla:** nunca comparar tiempos sin comprobar antes que las respuestas coincidan; declarar la precisión de los `numeric` y concluir por orden de magnitud.
+
+**DEC-023 — Documentos al día.** En el cierre del nivel-3 se actualizaron README y ESTADO con cifras consultadas a la base (35.634.338 viajes, 366 días). **Por qué:** seguían con ~35,6 M de antes de DEC-021 y "versiones sin fijar" pese a DEC-014. **Regla:** si un cambio altera una cifra publicada, actualizar los documentos en el mismo cierre, con números consultados en ese momento.
 
 ---

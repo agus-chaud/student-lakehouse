@@ -370,3 +370,37 @@ Filas de Python es 15× más lento y usa 9× más RAM; con el año completo nece
 **Código afectado:** `dags/etl_pipeline_polars/silver/transform_silver.py`, `dags/etl_pipeline_polars/main.py` (commit `1040b9a`).
 
 ---
+
+## DEC-022: Comparar motores con el mismo SQL, mismas filas verificadas y desglose del tiempo
+
+**Área:** evaluacion | **Fase:** nivel-3, Lab 3 | **Fecha:** 2026-12-03 | **Estado:** Vigente
+
+**Decisión:** El benchmark DuckDB contra PostgreSQL usa un único archivo de consultas (`bench_queries.py`) que los dos motores ejecutan con el mismo texto SQL; antes de medir se comprueba que devuelvan exactamente las mismas filas, con precisión explícita en los redondeos (`numeric(24, 10)`). Cada consulta: 1 vuelta de calentamiento + mediana de 5. El tiempo se separa en red, lectura del archivo y motor, con una fase extra (DuckDB con las tablas en memoria) para comparar los motores en igualdad.
+
+**Alternativa descartada:** (a) Copiar las consultas del curso en dos scripts y comparar tiempos directamente. (b) Promediar 3 corridas. (c) Desglosar solo en red y "lectura + motor", como el material.
+
+**Por qué la descartamos:** Sin verificar las filas, DuckDB daba 1 centavo de más en 24 filas: `numeric` sin precisión es `DECIMAL(18,3)` y redondeaba dos veces (18,5349 → 18,535 → 18,54). Con números de 1 ms, una corrida lenta suelta arruina un promedio (la misma consulta dio 2 y 38 ms de red en dos corridas). Sin la fase de motor en igualdad, la conclusión del material ("el motor no es el diferenciador") parecía cierta; con ella, en el ranking de 306.230 filas el motor de DuckDB tardó 45–66 ms contra 860–1.000 ms de PostgreSQL (ordena en disco con `work_mem` = 4 MB), mientras que en tablas chicas los dos tardan 1–4 ms y DuckDB pierde por la red (8–20 ms por consulta).
+
+**Conclusión:** Nunca comparar tiempos de dos motores sin comprobar antes que devuelvan las mismas filas; siempre declarar la precisión de los `numeric`. Medir con calentamiento y mediana, y concluir por orden de magnitud. Si se quiere comparar motores, ponerlos en igualdad de condiciones (datos en memoria en los dos) en vez de comparar caminos completos.
+
+**Lección aprendida:** Con poco dato manda el viaje (red); con mucho dato manda el motor.
+
+**Código afectado:** `nivel-3/benchmark_duckdb_vs_postgres/` (`bench_queries.py`, `bench_postgres.py`, `bench_duckdb.py`, `bench_overhead_desglose.py`; commit `eb470ad`).
+
+---
+
+## DEC-023: README y ESTADO actualizados en el cierre de cada nivel con cifras verificadas
+
+**Área:** trazabilidad | **Fase:** cierre del nivel-3 | **Fecha:** 2026-12-03 | **Estado:** Vigente
+
+**Decisión:** Al cerrar el nivel-3 se actualizaron `README.md` y `ESTADO_PROYECTO.md` con cifras consultadas en ese momento a PostgreSQL: 35.634.338 viajes, 366 días, 8.783 horas, 306.230 rutas, enero 2.724.143. Se agregó la sección del nivel-3 y se quitó "versiones sin fijar".
+
+**Alternativa descartada:** Dejar los documentos como estaban hasta un cambio grande, o actualizarlos con las cifras anteriores.
+
+**Por qué la descartamos:** Seguían diciendo ~35,6 M sin la corrección de DEC-021, 306.231 rutas, enero 749 filas / 2.724.160 viajes y "versiones sin fijar" pese a DEC-014. Un lector (o una entrevista) habría encontrado números que ya no coinciden con la base.
+
+**Conclusión:** Siempre que un cambio altere una cifra publicada, actualizar README y ESTADO en el mismo cierre, con números consultados a la base en ese momento, nunca copiados de una sesión anterior. Si una cifra vieja tiene valor histórico, dejarla marcada como "antes de" en vez de borrarla.
+
+**Código afectado:** `README.md`, `ESTADO_PROYECTO.md`.
+
+---

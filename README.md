@@ -2,14 +2,16 @@
 
 Pipeline batch que convierte los viajes crudos de taxis amarillos de Nueva York en tablas listas para responder preguntas de negocio: **¿en qué horarios se concentra la demanda?, ¿qué zonas y rutas mueven más viajes e ingresos?, ¿cómo cambian las propinas según la forma de pago?**, etc.
 
-Cada mes de datos llega solo a esas tablas, de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: ~35,6 millones de viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**.
+Cada mes de datos llega solo a esas tablas, de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: 35.634.338 viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**. Para analizarlos sin cargarlos en ninguna base, se consultan los Parquet directo con **DuckDB**.
 
 ## Hallazgos clave
 
 - **Todo 2024 en ~5 minutos:** 12 ejecuciones mensuales, **36 de 36 tareas en verde**.
 - **Polars contra pandas, medido:** en la limpieza, **~25 % más rápido y ~30 % menos memoria** sobre 2,7 M de viajes.
 - **Un bug silencioso, encontrado comparando versiones:** pandas convertía en nulo una zona llamada literalmente **"N/A"** y perdía **9.101 viajes** en el análisis de rutas.
-- **Probado con una falla real:** apagué el almacenamiento a mitad de una ejecución; Airflow reintentó solo a los 2 minutos y los conteos quedaron idénticos (**747 filas / 3.036.554 viajes** en marzo), sin duplicados.
+- **Probado con una falla real:** apagué el almacenamiento a mitad de una ejecución; Airflow reintentó solo a los 2 minutos y los conteos quedaron idénticos (**747 filas / 3.036.554 viajes** en marzo, en ese momento), sin duplicados.
+- **414 viajes fuera de su mes, encontrados analizando:** el archivo de cada mes traía viajes con fechas de 2002 a 2026, y por eso 2024 tenía **419 días** en Gold. Una regla nueva en Silver los descarta; tras reprocesar el año quedan **366 días**.
+- **Analizar sin cargar, medido:** DuckDB responde 5 preguntas sobre los 35,6 M de viajes en **~3 s**, leyendo los Parquet donde están. En un ranking de 306 mil filas fue **~20 veces más rápido** que PostgreSQL, que se quedaba sin memoria para ordenar y usaba el disco.
 
 ## El problema
 
@@ -29,7 +31,7 @@ Un script que descarga, limpia y resume todo de una vez se rompe en cuanto algo 
 ```
 
 1. **Bronze:** descarga el Parquet del mes y el CSV de 265 zonas, y los guarda **sin tocarlos**. Si ya están, no los vuelve a bajar.
-2. **Silver:** descarta los viajes imposibles (sin pasajeros, distancia 0, tarifa negativa, llegada antes de la salida). En enero fueron 240.464 de 2.964.624. Agrega duración, velocidad, hora y % de propina, y procesa **de a un bloque por vez** para no cargar el archivo entero en memoria.
+2. **Silver:** descarta los viajes imposibles (sin pasajeros, distancia 0, tarifa negativa, llegada antes de la salida) y los que no empiezan en el mes procesado (414 en todo 2024). En enero fueron 240.481 de 2.964.624. Agrega duración, velocidad, hora y % de propina, y procesa **de a un bloque por vez** para no cargar el archivo entero en memoria.
 3. **Gold:** calcula 6 tablas de negocio (demanda por hora, zonas, propinas, resumen diario, ingresos por forma de pago y rutas) y las carga a PostgreSQL.
 
 **¿Por qué MinIO para Bronze y Silver?** MinIO es un almacenamiento de objetos compatible con Amazon S3: un "S3 propio" que corre en local. Bronze y Silver son archivos grandes que se escriben una vez y se leen enteros, y para eso es más barato y simple que una base de datos. Además es el **canal entre las tareas de Airflow**: cada una corre en un proceso separado, deja su resultado ahí y la siguiente lo lee. Pasarlo a S3 en la nube es cambiar una dirección en la configuración.
@@ -89,18 +91,32 @@ El `.env` sale de Git y queda un `.env.example` sin valores. Si falta una creden
 Cada etapa escribe su fila en `pipeline_runs` **siempre**, salga bien o mal, en una conexión propia, fuera de la transacción de Gold. Si registrar falla, solo se avisa en el log.
 **Por qué:** el registro sirve justamente cuando algo sale mal. Si estuviera dentro de la transacción, una carga deshecha borraría también la fila que dice "falló". Y registrar nunca debe tapar el error real. En su primera prueba mostró el intento fallido con su error y, debajo, el reintento exitoso; y que marzo descartó el **15,2 %** de los viajes, contra el 8,1 % de enero.
 
+### 8. DuckDB para analizar, PostgreSQL para servir
+El análisis consulta los Parquet de MinIO con **DuckDB**, una base analítica que corre dentro del script, sin servidor. PostgreSQL sigue sirviendo las tablas Gold y `pipeline_runs`.
+**Por qué:** lo medí con las mismas 5 consultas en los dos motores, comprobando antes que devolvieran exactamente las mismas filas:
+
+| Caso | PostgreSQL | DuckDB | Qué pesa |
+|---|---|---|---|
+| Tablas chicas, ya cargadas | ~1 ms | ~20 ms | El viaje por la red hasta MinIO |
+| Ranking de 306 mil filas | ~1 s | ~50 ms | El motor: PostgreSQL ordena en disco (`work_mem` = 4 MB) |
+| 35,6 M de viajes de Silver | habría que cargarlos | ~3 s las 5 consultas | Leer el Parquet donde está |
+
+Para pasar resultados a Polars se usa **Arrow** con `rechunk=False`, sin copiar los datos: con 3 M de viajes, 0,15 s y 120 MB contra 2,32 s y 1.037 MB pasándolos como filas de Python.
+
 ---
 
 ## Resultados
 
 | Área | Hallazgo | Interpretación |
 |---|---|---|
-| Volumen 2024 | ~35,6 M de viajes; de 2,60 M (agosto) a 3,30 M (octubre) por mes | El diseño mensual escala a un año en una máquina de 2 núcleos |
+| Volumen 2024 | 35.634.338 viajes; de 2,60 M (agosto) a 3,30 M (octubre) por mes | El diseño mensual escala a un año en una máquina de 2 núcleos |
 | Tiempo por mes | Bronze ~3,6 s · Silver ~7,1 s · Gold + carga ~4,8 s | Silver es el tramo dominante |
 | Silver: pandas contra Polars | ~5,9 s → ~4,4 s · ~1.150 MB → ~800 MB | Ejecución en paralelo y menos copias en memoria |
 | Calidad (enero) | 240.464 de 2.964.624 viajes descartados (8,1 %) | Se filtran registros físicamente imposibles |
 | Consistencia | 23.259 contra 23.528 rutas | Bug de pandas con "N/A"; Bronze intacto permitió probarlo |
 | Falla real (marzo) | MinIO apagado 30 s: intento fallido + reintento automático OK; Gold sin cambios | Reintentos seguros gracias a la carga idempotente |
+| Fechas fuera de período | 414 viajes; 419 días en 2024 → 366 tras la regla en Silver | Validar que cada registro pertenezca al período del archivo |
+| DuckDB contra PostgreSQL | Tablas chicas: PostgreSQL ~1 ms vs ~20 ms · 306 mil filas: DuckDB ~50 ms vs ~1 s | Con poco dato pesa la red; con mucho, el motor |
 
 ## Estructura
 
@@ -114,9 +130,14 @@ student-lakehouse/
 ├── nivel-2/
 │   ├── airflow-image/               # Dockerfile de airflow-polars
 │   └── pandas_vs_polars/            # Benchmarks de la comparación
+├── nivel-3/
+│   ├── olap_duckdb/                 # Consultas DuckDB sobre MinIO y puente DuckDB → Polars por Arrow
+│   └── benchmark_duckdb_vs_postgres/ # Mismas consultas en los dos motores y desglose red / lectura / motor
 ├── docker-compose.yml               # Airflow, PostgreSQL, MinIO, Redis y otros servicios
 ├── .env.example                     # Plantilla de credenciales
-└── ESTADO_PROYECTO.md               # Bitácora técnica con decisiones y mediciones
+├── ESTADO_PROYECTO.md               # Bitácora técnica con decisiones y mediciones
+├── decisions.md                     # Decisiones técnicas: índice y resumen
+└── decisions_detalle.md             # Decisiones técnicas: razonamiento completo
 ```
 
 ## Cómo correrlo
@@ -155,4 +176,5 @@ docker exec postgres-container psql -U postgres -c "SELECT * FROM pipeline_runs 
 - **Sin alertas:** `pipeline_runs` registra las fallas, pero nadie recibe un aviso. Próximo paso natural: un mail o mensaje cuando una etapa queda en `failed`.
 - **El rango termina en diciembre de 2024.** Para datos nuevos haría falta un sensor que espere el archivo, porque la fuente publica con ~2 meses de demora.
 - **Sin tests automatizados:** la validación hoy es por conteos y comparación entre versiones.
-- **Versiones sin fijar** en la imagen de Airflow, y el `docker-compose.yml` trae servicios que este pipeline no usa (Kafka, Flink, Spark, dbt).
+- El `docker-compose.yml` trae servicios que este pipeline no usa (Kafka, Flink, Spark, dbt).
+- La lista completa de pendientes, con su área, está en `decisions.md`.
