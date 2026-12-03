@@ -38,7 +38,11 @@ def stage_silver(cfg: dict, s3) -> dict:
     logger.info("── ETAPA 4: TRANSFORM + LOAD SILVER ──")
     pqfile = extract.read_bronze_parquet(s3, cfg["bronze"]["bucket"], cfg["bronze"]["object_path"])
     silver_frames = (
-        transform_silver.run(pl.from_arrow(pqfile.read_row_group(index)))
+        transform_silver.run(
+            pl.from_arrow(pqfile.read_row_group(index)),
+            year=cfg["period"]["year"],
+            month=cfg["period"]["month"],
+        )
         for index in range(pqfile.num_row_groups)
     )
     result = load_silver.run(cfg, s3, silver_frames)

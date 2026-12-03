@@ -1,6 +1,7 @@
 """Limpieza, validación y enriquecimiento de la capa Silver (Polars)."""
 
 import logging
+from datetime import datetime
 
 import polars as pl
 
@@ -46,6 +47,30 @@ def filter_invalid_rows(df: pl.DataFrame) -> pl.DataFrame:
     return result
 
 
+def filter_outside_period(df: pl.DataFrame, year: int, month: int) -> pl.DataFrame:
+    """Elimina viajes cuya hora de inicio cae fuera del mes que se procesa.
+
+    El archivo mensual de la fuente trae algunos viajes con el reloj del
+    taxímetro mal (fechas de 2002, 2009 o del futuro). Sin esta regla
+    aparecen en Gold como horas y días que no pertenecen al período.
+    """
+    start = datetime(year, month, 1)
+    end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+    before = df.height
+    result = df.filter(
+        (pl.col("tpep_pickup_datetime") >= start) & (pl.col("tpep_pickup_datetime") < end)
+    )
+    logger.info(
+        "Filtro de período %04d-%02d: %s → %s filas (%s fuera del mes)",
+        year,
+        month,
+        f"{before:,}",
+        f"{result.height:,}",
+        f"{before - result.height:,}",
+    )
+    return result
+
+
 def add_derived_columns(df: pl.DataFrame) -> pl.DataFrame:
     """Calcula duración, velocidad, atributos temporales y porcentaje de propina."""
     pickup = pl.col("tpep_pickup_datetime")
@@ -78,12 +103,17 @@ def standardize_categoricals(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def run(df: pl.DataFrame) -> pl.DataFrame:
-    """Transforma un DataFrame leído desde Bronze para Silver."""
+def run(df: pl.DataFrame, year: int | None = None, month: int | None = None) -> pl.DataFrame:
+    """Transforma un DataFrame leído desde Bronze para Silver.
+
+    Si se pasan `year` y `month`, además descarta los viajes fuera de ese mes.
+    """
     df = df.rename({column: column.lower() for column in df.columns})
     df = df.with_columns(
         pl.col("tpep_pickup_datetime", "tpep_dropoff_datetime").cast(pl.Datetime, strict=False)
     )
     df = filter_invalid_rows(df)
+    if year is not None and month is not None:
+        df = filter_outside_period(df, year, month)
     df = add_derived_columns(df)
     return standardize_categoricals(df)
