@@ -1,0 +1,93 @@
+version: 2
+
+sources:
+  - name: gold_layer
+    database: postgres
+    schema: public
+    description: "Tablas Gold que carga el pipeline de Airflow. Viajes de taxi amarillo de Nueva York, 2024."
+    tables:
+      - name: gold_daily_summary
+        description: "Una fila por día."
+        columns:
+          - name: trip_date
+            description: "Día del viaje"
+            data_tests:
+              - not_null
+              - unique
+          - name: trip_count
+            description: "Cantidad de viajes"
+          - name: fare_amount
+            description: "Suma de tarifas en USD"
+          - name: tip_amount
+            description: "Suma de propinas en USD"
+          - name: total_amount
+            description: "Suma del total cobrado en USD"
+
+      - name: gold_hourly_demand
+        description: "Una fila por hora de cada día."
+        columns:
+          - name: pickup_hour
+            description: "Fecha y hora de inicio, redondeada a la hora"
+            data_tests:
+              - not_null
+              - unique
+          - name: trip_count
+            description: "Cantidad de viajes"
+
+      - name: gold_zone_performance
+        description: "Una fila por zona de inicio y mes."
+        columns:
+          - name: pickup_zone
+            description: "Zona de inicio. N/A es un valor real de la fuente, no un vacío"
+            data_tests:
+              - not_null
+          - name: trip_count
+            description: "Cantidad de viajes"
+          - name: total_amount
+            description: "Suma del total cobrado en USD"
+
+      - name: gold_route_analysis
+        description: "Una fila por ruta (zona de inicio y de destino) y mes."
+        columns:
+          - name: pickup_zone
+            description: "Zona de inicio"
+            data_tests:
+              - not_null
+          - name: dropoff_zone
+            description: "Zona de destino"
+            data_tests:
+              - not_null
+          - name: trip_count
+            description: "Cantidad de viajes"
+          - name: avg_fare_amount
+            description: "Tarifa promedio en USD"
+          - name: total_tip_amount
+            description: "Suma de propinas en USD"
+          - name: avg_tip_percentage
+            description: "Porcentaje promedio de propina. Puede estar vacío"
+
+      - name: gold_revenue_by_payment
+        description: "Una fila por forma de pago y mes: ingresos."
+        columns:
+          - name: payment_type
+            description: "Forma de pago"
+            data_tests:
+              - not_null
+          - name: trip_count
+            description: "Cantidad de viajes"
+          - name: revenue
+            description: "Ingresos en USD"
+
+      - name: gold_tip_analysis
+        description: "Una fila por forma de pago y mes: propinas."
+        columns:
+          - name: payment_type
+            description: "Forma de pago"
+            data_tests:
+              - not_null
+          - name: trip_count
+            description: "Cantidad de viajes"
+          - name: average_tip
+            description: "Propina promedio en USD"
+          - name: total_tip
+            description: "Suma de propinas en USD"
