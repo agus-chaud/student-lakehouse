@@ -404,3 +404,35 @@ Filas de Python es 15× más lento y usa 9× más RAM; con el año completo nece
 **Código afectado:** `README.md`, `ESTADO_PROYECTO.md`.
 
 ---
+
+## DEC-024: Fijar `dbt-core` en la imagen de dbt
+
+**Área:** setup | **Fase:** nivel-4, Lab 1 | **Fecha:** 2026-12-06 | **Estado:** Vigente
+
+**Decisión:** `Dockerfile.dbt` instala `dbt-core==1.12.8` (la última estable de la rama v1 ese día) junto con `dbt-postgres==1.10.1`.
+
+**Alternativa descartada:** (a) Dejar fijo solo `dbt-postgres==1.10.1`, como venía en el material del curso. (b) Pasar a dbt v2.
+
+**Por qué la descartamos:** Con solo el adaptador fijo, pip eligió por su cuenta la versión de dbt e instaló una beta (1.13.0-b1). Reconstruir la imagen otro día podía traer una versión distinta sin ningún cambio en el repo. dbt v2 queda afuera porque el material del curso usa la v1. Con 1.12.8 se verificó la conexión (`dbt debug`), 2 modelos y 2 tests de prueba.
+
+**Conclusión:** Siempre fijar el paquete principal además de su adaptador, y mirar la versión instalada después de construir la imagen. Para actualizar: cambiar el número, reconstruir y volver a correr `dbt debug`, `dbt run` y `dbt test`. Es la misma regla de DEC-014 aplicada a dbt.
+
+**Código afectado:** `Dockerfile.dbt` (commit `3387b40`).
+
+---
+
+## DEC-025: dbt lee las tablas Gold reales, sin los datos semilla del curso
+
+**Área:** transversal | **Fase:** nivel-4, Lab 1 | **Fecha:** 2026-12-06 | **Estado:** Vigente
+
+**Decisión:** El servicio `dbt` se conecta a la base `postgres`, donde el pipeline ya carga las 6 tablas `gold_*` de 2024. Crea sus objetos en esquemas aparte (`dbt_dev*`) y no carga datos al arrancar: el contenedor queda prendido esperando comandos.
+
+**Alternativa descartada:** El camino del material: una base `ny_taxi` con 4 tablas Gold inventadas, cargadas por un script de inicio.
+
+**Por qué la descartamos:** La semilla tiene 7 días y 12 zonas, y columnas que este proyecto no tiene (`pickup_borough`, `total_passengers`, `avg_speed_mph`). Las tablas reales cubren los 366 días de 2024 (35.634.338 viajes, cifra de DEC-023), así que los tests revisan datos de verdad y los totales se pueden comparar con los ya verificados. El costo es reescribir los modelos del curso sobre las columnas propias.
+
+**Conclusión:** Si ya hay datos propios validados, adaptar los modelos a ellos en vez de cargar datos de ejemplo. Nunca escribir en las tablas fuente desde dbt, ni siquiera para ver fallar un test: romper la regla, no los datos.
+
+**Código afectado:** `docker-compose.yml` (servicio `dbt`), `nivel-4/dbt_project/profiles.yml` (commit `3387b40`).
+
+---

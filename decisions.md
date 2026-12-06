@@ -37,6 +37,8 @@ los dos archivos.
 | DEC-021 | calidad-datos | Descartar en Silver los viajes fuera de su mes (414; 366 días en 2024) |
 | DEC-022 | evaluacion | Benchmark con el mismo SQL, mismas filas verificadas y desglose red / lectura / motor |
 | DEC-023 | trazabilidad | README y ESTADO al día en cada cierre, con cifras consultadas (35.634.338 viajes) |
+| DEC-024 | setup | `dbt-core==1.12.8` fijo en la imagen de dbt (sin fijar, se instaló la beta 1.13.0-b1) |
+| DEC-025 | transversal | dbt lee las 6 tablas `gold_*` reales de la base `postgres`, sin los datos semilla del curso |
 
 ---
 
@@ -48,7 +50,7 @@ los dos archivos.
 | Explicar por qué marzo descarta el 15,2 % de los viajes contra el 8,1 % de enero (revisar `pipeline_runs` en los 12 meses) | calidad-datos |
 | Alertas cuando una etapa queda en `failed` (hoy solo se registra en `pipeline_runs`) | despliegue |
 | Tests automatizados del pipeline (hoy se valida por conteos y comparación entre versiones) | transversal |
-| Servicios sin usar en `docker-compose.yml` (Kafka, Flink, Spark, dbt): quitarlos o dejarlos para los niveles siguientes | setup |
+| Servicios sin usar en `docker-compose.yml` (Kafka, Flink, Spark): quitarlos o dejarlos para los niveles siguientes | setup |
 
 ---
 
@@ -99,5 +101,9 @@ los dos archivos.
 **DEC-022 — Benchmark bien medido.** Las dos bases corren el mismo SQL desde un solo archivo, se verifica que den las mismas filas y el tiempo se separa en red, lectura y motor. **Por qué:** sin verificar, DuckDB daba 1 centavo de más en 24 filas por redondear dos veces; y con los motores en igualdad, en un ranking de 306 mil filas DuckDB tardó ~50 ms contra ~1 s de PostgreSQL, mientras que en tablas chicas los dos tardan 1–4 ms. **Regla:** nunca comparar tiempos sin comprobar antes que las respuestas coincidan; declarar la precisión de los `numeric` y concluir por orden de magnitud.
 
 **DEC-023 — Documentos al día.** En el cierre del nivel-3 se actualizaron README y ESTADO con cifras consultadas a la base (35.634.338 viajes, 366 días). **Por qué:** seguían con ~35,6 M de antes de DEC-021 y "versiones sin fijar" pese a DEC-014. **Regla:** si un cambio altera una cifra publicada, actualizar los documentos en el mismo cierre, con números consultados en ese momento.
+
+**DEC-024 — Versión de dbt fija.** `Dockerfile.dbt` fija `dbt-core==1.12.8` además de `dbt-postgres==1.10.1`. **Por qué:** con solo el adaptador fijo, pip instaló la beta 1.13.0-b1; cada reconstrucción podía traer otro dbt. **Regla:** fijar siempre el paquete principal además de su adaptador, y mirar la versión instalada después de construir la imagen.
+
+**DEC-025 — dbt sobre datos reales.** dbt lee las 6 tablas `gold_*` de la base `postgres` y crea lo suyo en esquemas `dbt_dev*`; no se usan los datos semilla del curso. **Por qué:** la semilla trae 4 tablas inventadas con 7 días y 12 zonas, con columnas que este proyecto no tiene; las reales cubren los 366 días de 2024. **Regla:** si ya hay datos propios validados, adaptar los modelos a ellos; nunca escribir en las tablas fuente desde dbt ni para probar un test.
 
 ---
