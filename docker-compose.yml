@@ -270,17 +270,17 @@ services:
     profiles:
       - level-4
     volumes:
-      - ../level-4/dbt_project:/usr/app
+      - ./nivel-4/dbt_project:/usr/app
     working_dir: /usr/app
     environment:
       DBT_PROFILES_DIR: /usr/app
-      POSTGRES_DB: ny_taxi
+      POSTGRES_DB: postgres
     env_file:
       - ./config/postgres.env
     depends_on:
       postgres-2:
         condition: service_healthy
-    command: ["bash", "/usr/app/scripts/init_dbt_db.sh"]
+    command: ["sleep", "infinity"]
 
   # ──────────────────────────────────────────────
   # Streaming (level-5)

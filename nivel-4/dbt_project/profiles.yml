@@ -1,0 +1,12 @@
+ny_taxi:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: postgres-container
+      port: 5432
+      user: "{{ env_var('POSTGRES_USER') }}"
+      password: "{{ env_var('POSTGRES_PASSWORD') }}"
+      dbname: "{{ env_var('POSTGRES_DB') }}"
+      schema: dbt_dev
+      threads: 2
