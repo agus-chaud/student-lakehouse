@@ -39,6 +39,7 @@ los dos archivos.
 | DEC-023 | trazabilidad | README y ESTADO al día en cada cierre, con cifras consultadas (35.634.338 viajes) |
 | DEC-024 | setup | `dbt-core==1.12.8` fijo en la imagen de dbt (sin fijar, se instaló la beta 1.13.0-b1) |
 | DEC-025 | transversal | dbt lee las 6 tablas `gold_*` reales de la base `postgres`, sin los datos semilla del curso |
+| DEC-026 | modelado | Modelos dbt por mes y `zone_type` (aeropuerto, ciudad, otro) en vez del cruce día × zona y el borough del curso |
 
 ---
 
@@ -105,5 +106,7 @@ los dos archivos.
 **DEC-024 — Versión de dbt fija.** `Dockerfile.dbt` fija `dbt-core==1.12.8` además de `dbt-postgres==1.10.1`. **Por qué:** con solo el adaptador fijo, pip instaló la beta 1.13.0-b1; cada reconstrucción podía traer otro dbt. **Regla:** fijar siempre el paquete principal además de su adaptador, y mirar la versión instalada después de construir la imagen.
 
 **DEC-025 — dbt sobre datos reales.** dbt lee las 6 tablas `gold_*` de la base `postgres` y crea lo suyo en esquemas `dbt_dev*`; no se usan los datos semilla del curso. **Por qué:** la semilla trae 4 tablas inventadas con 7 días y 12 zonas, con columnas que este proyecto no tiene; las reales cubren los 366 días de 2024. **Regla:** si ya hay datos propios validados, adaptar los modelos a ellos; nunca escribir en las tablas fuente desde dbt ni para probar un test.
+
+**DEC-026 — Modelos dbt adaptados a las preguntas propias.** Los intermediate cruzan por mes y `dim_zones` clasifica cada zona en aeropuerto, ciudad u otro. **Por qué:** el cruce del curso repetía las mismas zonas top en los 366 días, y Gold no tiene borough; con `zone_type` se ve que los aeropuertos son el 8,7 % de los viajes y el 23,1 % de los ingresos. **Regla:** antes de cruzar, llevar las dos tablas al mismo nivel de detalle, cruzar por todas las columnas que definen la fila y comprobar que el total no cambie.
 
 ---

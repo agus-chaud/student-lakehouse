@@ -436,3 +436,19 @@ Filas de Python es 15× más lento y usa 9× más RAM; con el año completo nece
 **Código afectado:** `docker-compose.yml` (servicio `dbt`), `nivel-4/dbt_project/profiles.yml` (commit `3387b40`).
 
 ---
+
+## DEC-026: Modelos dbt por mes y tipo de zona, en vez del cruce día × zona del curso
+
+**Área:** modelado | **Fase:** nivel-4, Lab 2 | **Fecha:** 2026-12-07 | **Estado:** Vigente
+
+**Decisión:** `int_monthly_zone_share` compara cada zona con el total de su mes (porcentaje y puesto), `int_monthly_payment_tips` cruza ingresos y propinas por forma de pago, año y mes, y `dim_zones` describe cada zona con `zone_type` (`Airport`, `City`, `Other`).
+
+**Alternativa descartada:** (a) El `CROSS JOIN` del material entre cada día y las zonas top. (b) Agrupar por `borough`, como el material.
+
+**Por qué la descartamos:** Las zonas top del `CROSS JOIN` no dependen del día: se repetirían iguales en los 366 días sin agregar información. Las tablas Gold no traen `borough`, y sumarlo exigía cambiar el pipeline. `zone_type` sale del nombre de la zona y ya responde algo útil: los aeropuertos son el 8,7 % de los viajes y el 23,1 % de los ingresos. Los marts conservan los 35.634.338 viajes y `dim_zones` tiene 261 zonas sin repetir.
+
+**Conclusión:** Siempre llevar las dos tablas al mismo nivel de detalle antes de cruzarlas, y cruzar por todas las columnas que definen la fila (incluido el año, aunque hoy haya uno solo). Después de cada cruce, comprobar que el total de viajes no cambie.
+
+**Código afectado:** `nivel-4/dbt_project/models/intermediate/`, `nivel-4/dbt_project/models/marts/` (commit `22c001f`).
+
+---
