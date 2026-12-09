@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: dim_zones
+    description: "Una fila por zona de inicio: cómo es cada zona."
+    columns:
+      - name: zone_name
+        description: "Nombre de la zona"
+        data_tests:
+          - not_null
+          - unique
+      - name: zone_type
+        description: "Airport, City u Other (sin zona o fuera de la ciudad)"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Airport', 'City', 'Other']
+
+  - name: fct_zone_performance
+    description: "Una fila por zona de inicio y año: viajes e ingresos."
+    columns:
+      - name: zone_name
+        description: "Nombre de la zona. Se cruza con dim_zones"
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_zones')
+                field: zone_name
+      - name: total_trips
+        description: "Viajes del año"
+        data_tests:
+          - not_null
+
+  - name: fct_daily_summary
+    description: "Una fila por día: viajes, ingresos y propinas."
+    columns:
+      - name: trip_date
+        description: "Día del viaje"
+        data_tests:
+          - not_null
+          - unique
+      - name: day_type
+        description: "Weekday (lunes a viernes) o Weekend (sábado y domingo)"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Weekday', 'Weekend']
+      - name: total_tips_usd
+        description: "Propinas del día en USD. No incluye las propinas en efectivo, que la fuente no registra."

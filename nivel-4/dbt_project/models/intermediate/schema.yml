@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: int_monthly_payment_tips
+    description: "Una fila por forma de pago y mes: ingresos y propinas."
+    columns:
+      - name: payment_method
+        description: "Forma de pago"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['credit_card', 'cash', 'dispute', 'no_charge']
+      - name: tips_pct_of_revenue
+        description: "Propina sobre lo cobrado, en %. OJO: las propinas en efectivo no se registran en la fuente. El 0 % de cash significa que no se sabe, no que no hubo."
+
+  - name: int_monthly_zone_share
+    description: "Una fila por zona de inicio y mes: porcentaje de los viajes y puesto en el mes."
+    columns:
+      - name: pickup_zone
+        description: "Zona de inicio"
+        data_tests:
+          - not_null
