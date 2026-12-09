@@ -2,7 +2,7 @@
 
 Pipeline batch que convierte los viajes crudos de taxis amarillos de Nueva York en tablas listas para responder preguntas de negocio: **¿en qué horarios se concentra la demanda?, ¿qué zonas y rutas mueven más viajes e ingresos?, ¿cómo cambian las propinas según la forma de pago?**, etc.
 
-Cada mes de datos llega solo a esas tablas, de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: 35.634.338 viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**. Para analizarlos sin cargarlos en ninguna base, se consultan los Parquet directo con **DuckDB**.
+Cada mes de datos llega solo a esas tablas, de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: 35.634.338 viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**. Para analizarlos sin cargarlos en ninguna base, se consultan los Parquet directo con **DuckDB**. Encima de las tablas Gold, **dbt** arma las tablas que se consultan, con 21 tests que avisan si un dato o un cruce sale mal.
 
 ## Hallazgos clave
 
@@ -12,6 +12,7 @@ Cada mes de datos llega solo a esas tablas, de forma **automática, verificable 
 - **Probado con una falla real:** apagué el almacenamiento a mitad de una ejecución; Airflow reintentó solo a los 2 minutos y los conteos quedaron idénticos (**747 filas / 3.036.554 viajes** en marzo, en ese momento), sin duplicados.
 - **414 viajes fuera de su mes, encontrados analizando:** el archivo de cada mes traía viajes con fechas de 2002 a 2026, y por eso 2024 tenía **419 días** en Gold. Una regla nueva en Silver los descarta; tras reprocesar el año quedan **366 días**.
 - **Analizar sin cargar, medido:** DuckDB responde 5 preguntas sobre los 35,6 M de viajes en **~3 s**, leyendo los Parquet donde están. En un ranking de 306 mil filas fue **~20 veces más rápido** que PostgreSQL, que se quedaba sin memoria para ordenar y usaba el disco.
+- **Los aeropuertos: 9 % de los viajes, 23 % de los ingresos.** Con dbt clasifiqué cada zona y crucé: un viaje desde un aeropuerto deja **~77 USD**, contra **~24 USD** en la ciudad. Son viajes más largos, no más caros por milla.
 
 ## El problema
 
@@ -103,6 +104,10 @@ El análisis consulta los Parquet de MinIO con **DuckDB**, una base analítica q
 
 Para pasar resultados a Polars se usa **Arrow** con `rechunk=False`, sin copiar los datos: con 3 M de viajes, 0,15 s y 120 MB contra 2,32 s y 1.037 MB pasándolos como filas de Python.
 
+### 9. dbt encima de Gold, con tests
+dbt lee las 6 tablas `gold_*` y arma tres capas: **staging** ordena cada tabla, **intermediate** cruza y **marts** entrega `dim_zones`, `fct_zone_performance` y `fct_daily_summary`. Las dos primeras son vistas y los marts, tablas.
+**Por qué:** cruzar tablas de distinto nivel de detalle repite filas sin dar error. Por eso, además de las reglas por columna, hay un test propio que exige que los marts sumen los mismos viajes por zona y por día (35.634.338). La versión de dbt está fija, porque sin fijarla se instaló una beta.
+
 ---
 
 ## Resultados
@@ -117,6 +122,8 @@ Para pasar resultados a Polars se usa **Arrow** con `rechunk=False`, sin copiar 
 | Falla real (marzo) | MinIO apagado 30 s: intento fallido + reintento automático OK; Gold sin cambios | Reintentos seguros gracias a la carga idempotente |
 | Fechas fuera de período | 414 viajes; 419 días en 2024 → 366 tras la regla en Silver | Validar que cada registro pertenezca al período del archivo |
 | DuckDB contra PostgreSQL | Tablas chicas: PostgreSQL ~1 ms vs ~20 ms · 306 mil filas: DuckDB ~50 ms vs ~1 s | Con poco dato pesa la red; con mucho, el motor |
+| Modelado con dbt | 11 modelos en 3 capas, 21 tests en verde; 35.634.338 viajes por zona y por día | Los cruces no duplican filas, y un test lo vigila |
+| Aeropuertos | 8,7 % de los viajes y 23,1 % de los ingresos; ~77 USD por viaje contra ~24 en la ciudad | Pocos viajes, pero largos |
 
 ## Estructura
 
@@ -133,6 +140,9 @@ student-lakehouse/
 ├── nivel-3/
 │   ├── olap_duckdb/                 # Consultas DuckDB sobre MinIO y puente DuckDB → Polars por Arrow
 │   └── benchmark_duckdb_vs_postgres/ # Mismas consultas en los dos motores y desglose red / lectura / motor
+├── nivel-4/
+│   ├── dbt_project/                 # Modelos dbt (staging, intermediate, marts), tests y descripciones
+│   └── labs/project_final.sql       # Tres consultas de negocio sobre los marts
 ├── docker-compose.yml               # Airflow, PostgreSQL, MinIO, Redis y otros servicios
 ├── .env.example                     # Plantilla de credenciales
 ├── ESTADO_PROYECTO.md               # Bitácora técnica con decisiones y mediciones
@@ -157,6 +167,14 @@ scripts/lakehouse.sh up      # levanta lo que falte y espera a que todo esté sa
 scripts/lakehouse.sh down    # detiene todo prolijo, sin borrar datos
 ```
 
+Para dbt, que va aparte:
+
+```bash
+docker compose --profile level-4 up -d dbt   # prender
+docker exec dbt dbt build                    # construir los modelos y correr los tests
+docker stop dbt                              # apagar
+```
+
 Abrí Airflow en el puerto `7777` y activá `etl_pipeline_polars`. Para recuperar todo 2024:
 
 ```bash
@@ -175,6 +193,7 @@ docker exec postgres-container psql -U postgres -c "SELECT * FROM pipeline_runs 
 
 - **Sin alertas:** `pipeline_runs` registra las fallas, pero nadie recibe un aviso. Próximo paso natural: un mail o mensaje cuando una etapa queda en `failed`.
 - **El rango termina en diciembre de 2024.** Para datos nuevos haría falta un sensor que espere el archivo, porque la fuente publica con ~2 meses de demora.
-- **Sin tests automatizados:** la validación hoy es por conteos y comparación entre versiones.
-- El `docker-compose.yml` trae servicios que este pipeline no usa (Kafka, Flink, Spark, dbt).
+- **Sin tests automatizados del pipeline de Python:** el código se valida por conteos y comparación entre versiones. Los datos que entrega sí tienen 21 tests de dbt, pero se corren a mano.
+- **dbt no se dispara solo:** si Airflow recarga un mes, los marts muestran los números viejos hasta el próximo `dbt build`.
+- El `docker-compose.yml` trae servicios que este pipeline no usa (Kafka, Flink, Spark).
 - La lista completa de pendientes, con su área, está en `decisions.md`.

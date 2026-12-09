@@ -1,6 +1,6 @@
 # Estado del proyecto — Student Lakehouse
 
-*Actualizado: 2026-12-03. Pipeline Polars en Airflow, mensual, con backfill de 2024, prueba de falla real y registro de ejecuciones (nivel-2). Regla de período en Silver y análisis OLAP con DuckDB y Arrow, con benchmark contra PostgreSQL (nivel-3). Niveles 2 y 3 cerrados.*
+*Actualizado: 2026-12-09. Pipeline Polars en Airflow, mensual, con backfill de 2024, prueba de falla real y registro de ejecuciones (nivel-2). Regla de período en Silver y análisis OLAP con DuckDB y Arrow, con benchmark contra PostgreSQL (nivel-3). Modelos y tests con dbt encima de Gold (nivel-4).*
 
 Bitácora técnica: qué hay hoy, qué se decidió y qué se midió. Para una vista general del proyecto, ver el `README.md`.
 
@@ -13,6 +13,7 @@ Bitácora técnica: qué hay hoy, qué se decidió y qué se midió. Para una vi
 - **Imagen de Airflow:** `airflow-polars:latest`, construida desde `nivel-2/airflow-image/` (Airflow 2.11.2, Python 3.12, Polars 2.2), con todas las versiones fijas en `requirements.txt`.
 - **Datos cargados:** todo 2024 (12 meses, 35.634.338 viajes válidos) en Bronze, Silver y Gold (MinIO) y en las 6 tablas Gold de PostgreSQL, con columnas `year` y `month`. Reprocesado el 2026-12-03 con la regla de período de Silver (sección 6).
 - **Registro de ejecuciones:** tabla `pipeline_runs` en PostgreSQL, una fila por etapa (sección 5).
+- **Capa dbt:** `nivel-4/dbt_project/`, 11 modelos sobre las 6 tablas Gold y 21 tests en verde (sección 7).
 - **DAGs retirados (2026-11-30):** `etl_pipeline_v2` (pandas, 1 tarea), `etl_pipeline` (pandas, 3 tareas, diario) y `etl_fase2_monolith`, junto con su código en `dags/etl_pipeline_v2/`. Siguen en el historial de Git; el pipeline pandas original vive en `nivel-1/`.
 
 ## 2. Un mes por ejecución (Fase 3)
@@ -121,7 +122,23 @@ Todo en `nivel-3/` (entorno propio en `nivel-3/venv`; credenciales leídas de `c
 - **Desglose** (`bench_overhead_desglose.py`, con una fase extra de DuckDB con las tablas en memoria): en tablas chicas lo que más pesa es la red hasta MinIO (8–20 ms por consulta) y los dos motores tardan 1–4 ms. En el ranking, el motor de DuckDB tarda 45–66 ms contra 860–1.000 ms de PostgreSQL, que ordena en disco (`work_mem` = 4 MB, `external merge`).
 - Ruido alto entre corridas (2 núcleos, Airflow al lado): las conclusiones se toman por orden de magnitud.
 
-## 7. Cómo ejecutarlo
+## 7. Nivel-4: modelos y tests con dbt
+
+Todo en `nivel-4/`. dbt corre en el contenedor `dbt` (perfil `level-4` de `docker-compose.yml`, imagen `Dockerfile.dbt` con `dbt-core==1.12.8` y `dbt-postgres==1.10.1`), con las credenciales de `config/postgres.env` leídas con `env_var()`. Lee las tablas `gold_*` de la base `postgres` y escribe en tres esquemas propios.
+
+| Capa | Esquema | Qué hay | Tipo |
+|---|---|---|---|
+| staging | `dbt_dev_staging` | 6 `stg_gold_*`, una por tabla Gold; `day_type` (semana o fin de semana) | Vistas |
+| intermediate | `dbt_dev_intermediate` | `int_monthly_payment_tips` (48 filas), `int_monthly_zone_share` (3.023) | Vistas |
+| marts | `dbt_dev_marts` | `dim_zones` (261), `fct_zone_performance` (261), `fct_daily_summary` (366) | Tablas |
+
+- **Tests (21 en verde):** 9 sobre las fuentes, 11 sobre intermediate y marts (`not_null`, `unique`, `accepted_values`, `relationships`) y uno propio, `assert_same_total_trips`: los dos marts suman los mismos viajes (35.634.338).
+- **Hallazgos:** aeropuertos = 8,7 % de los viajes y 23,1 % de los ingresos (~77 USD por viaje contra ~24 en la ciudad). Unos 99 mil viajes por día en la semana contra 93 mil el fin de semana. Las propinas en efectivo no se registran en la fuente: el 0 % de `cash` quiere decir que no se sabe, y así está en la descripción de la columna.
+- **Día con más viajes:** jueves 12 de diciembre de 2024, 138.207 (`nivel-4/labs/project_final.sql`).
+- **Documentación y linaje:** `docker exec dbt dbt docs generate` y, desde `nivel-4/dbt_project`, `python3 -m http.server 9090 --bind 127.0.0.1 --directory target`, con el puerto reenviado como privado.
+- Decisiones: DEC-024 a DEC-028.
+
+## 8. Cómo ejecutarlo
 
 1. `cp .env.example .env` y completar las contraseñas.
 2. Si la imagen no existe (Codespace nuevo): `docker build -t airflow-polars:latest -f nivel-2/airflow-image/Dockerfile nivel-2/airflow-image/`.
@@ -129,8 +146,9 @@ Todo en `nivel-3/` (entorno propio en `nivel-3/venv`; credenciales leídas de `c
 4. Airflow en el puerto `7777`. Backfill de 2024: `docker exec student-lakehouse-airflow-scheduler-1 airflow dags backfill -s 2024-01-01 -e 2024-12-01 etl_pipeline_polars`.
 5. **Antes de apagar el Codespace:** `scripts/lakehouse.sh down`. **Al prenderlo:** `scripts/lakehouse.sh up`. El Codespace corre Docker dentro de un contenedor (docker-in-docker): si se apaga sin detener los servicios, Docker muere de golpe y al volver algunos contenedores pueden no arrancar (código 128, visto en MinIO y en el worker el 2026-12-02, con errores `layer not mounted` en `/tmp/dockerd.log`). Con el apagado prolijo, el arranque siguiente quedó limpio. `up` es idempotente.
 6. Revisar el registro: `docker exec postgres-container psql -U postgres -c "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 10;"`.
+7. dbt (no lo incluye `lakehouse.sh`): `docker compose --profile level-4 up -d dbt`, después `docker exec dbt dbt build`; para apagarlo, `docker stop dbt`.
 
-## 8. Mapa de carpetas
+## 9. Mapa de carpetas
 
 | Ruta | Contenido |
 |---|---|
@@ -143,12 +161,15 @@ Todo en `nivel-3/` (entorno propio en `nivel-3/venv`; credenciales leídas de `c
 | `nivel-2/airflow-image/` | Dockerfile y requirements de la imagen de Airflow |
 | `nivel-3/olap_duckdb/` | Consultas DuckDB sobre MinIO, puente a Polars y prueba de memoria de Arrow |
 | `nivel-3/benchmark_duckdb_vs_postgres/` | Benchmark de los dos motores y desglose red / lectura / motor |
+| `nivel-4/dbt_project/` | Proyecto dbt: modelos, tests y descripciones |
+| `nivel-4/labs/project_final.sql` | Tres consultas de negocio sobre los marts |
 | `decisions.md`, `decisions_detalle.md` | Registro de decisiones técnicas (resumen y detalle) |
 | `config/` | Variables de entorno de los servicios |
 
-## 9. Pendientes
+## 10. Pendientes
 
 - **Rango hasta diciembre de 2024.** Para meses nuevos: ampliar `end_date` y, idealmente, un sensor que espere el archivo (la fuente publica con ~2 meses de demora).
 - **Investigar el 15,2 % de descartes de marzo** (contra 8,1 % en enero) con `pipeline_runs` sobre los 12 meses.
-- **Sin tests automatizados** del pipeline.
-- **Servicios sin usar** en `docker-compose.yml` (Kafka, Flink, Spark, dbt), de otros niveles del curso.
+- **Sin tests automatizados** del pipeline de Python (los datos Gold sí tienen tests de dbt).
+- **dbt no corre después de Airflow:** si se recarga un mes, hay que correr `dbt build` a mano. Tampoco está en `lakehouse.sh`.
+- **Servicios sin usar** en `docker-compose.yml` (Kafka, Flink, Spark), de otros niveles del curso.
