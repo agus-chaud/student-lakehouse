@@ -40,6 +40,8 @@ los dos archivos.
 | DEC-024 | setup | `dbt-core==1.12.8` fijo en la imagen de dbt (sin fijar, se instaló la beta 1.13.0-b1) |
 | DEC-025 | transversal | dbt lee las 6 tablas `gold_*` reales de la base `postgres`, sin los datos semilla del curso |
 | DEC-026 | modelado | Modelos dbt por mes y `zone_type` (aeropuerto, ciudad, otro) en vez del cruce día × zona y el borough del curso |
+| DEC-027 | calidad-datos | Test propio que exige que los dos marts sumen los mismos viajes (35.634.338), en vez del de viajes <= 0 del curso |
+| DEC-028 | transversal | Documentación dbt servida desde el Codespace en el puerto privado 9090, sin publicar puertos en `docker-compose.yml` |
 
 ---
 
@@ -108,5 +110,11 @@ los dos archivos.
 **DEC-025 — dbt sobre datos reales.** dbt lee las 6 tablas `gold_*` de la base `postgres` y crea lo suyo en esquemas `dbt_dev*`; no se usan los datos semilla del curso. **Por qué:** la semilla trae 4 tablas inventadas con 7 días y 12 zonas, con columnas que este proyecto no tiene; las reales cubren los 366 días de 2024. **Regla:** si ya hay datos propios validados, adaptar los modelos a ellos; nunca escribir en las tablas fuente desde dbt ni para probar un test.
 
 **DEC-026 — Modelos dbt adaptados a las preguntas propias.** Los intermediate cruzan por mes y `dim_zones` clasifica cada zona en aeropuerto, ciudad u otro. **Por qué:** el cruce del curso repetía las mismas zonas top en los 366 días, y Gold no tiene borough; con `zone_type` se ve que los aeropuertos son el 8,7 % de los viajes y el 23,1 % de los ingresos. **Regla:** antes de cruzar, llevar las dos tablas al mismo nivel de detalle, cruzar por todas las columnas que definen la fila y comprobar que el total no cambie.
+
+---
+
+**DEC-027 — Test propio: los marts suman lo mismo.** `assert_same_total_trips` falla si `fct_zone_performance` y `fct_daily_summary` no suman los mismos viajes (hoy, 35.634.338 en los dos). **Por qué:** una fila repetida en un cruce no da error, da un número inflado; el test del curso (días con viajes <= 0) no lo detecta. **Regla:** si dos tablas cuentan lo mismo de distinta forma, escribir un test que compare sus totales.
+
+**DEC-028 — Documentación dbt sin publicar puertos.** La página se genera con `dbt docs generate` y se sirve desde el Codespace con `python3 -m http.server 9090 --bind 127.0.0.1 --directory target`, en un puerto privado. **Por qué:** el contenedor `dbt` no publica puertos; publicar uno en `docker-compose.yml` cambia la infraestructura para algo que se mira de vez en cuando. **Regla:** servir la documentación solo cuando se la mira, en `127.0.0.1` y con el puerto reenviado como privado.
 
 ---

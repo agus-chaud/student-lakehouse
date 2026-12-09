@@ -452,3 +452,33 @@ Filas de Python es 15× más lento y usa 9× más RAM; con el año completo nece
 **Código afectado:** `nivel-4/dbt_project/models/intermediate/`, `nivel-4/dbt_project/models/marts/` (commit `22c001f`).
 
 ---
+
+## DEC-027: Test propio que compara los totales de viajes de los dos marts
+
+**Área:** calidad-datos | **Fase:** nivel-4, Lab 3 | **Fecha:** 2026-12-09 | **Estado:** Vigente
+
+**Decisión:** El test propio `tests/assert_same_total_trips.sql` devuelve una fila, y por lo tanto falla, si `fct_zone_performance` y `fct_daily_summary` no suman la misma cantidad de viajes. Hoy pasa: los dos suman 35.634.338.
+
+**Alternativa descartada:** El test del material, `assert_positive_trips.sql`, que busca días con `total_trips <= 0`.
+
+**Por qué la descartamos:** En este proyecto, un día sin viajes o con viajes negativos no aparece: Silver ya filtra los viajes fuera de su período y `fct_daily_summary` tiene los 366 días. El error que sí puede pasar es repetir filas al cruzar tablas de distinto nivel de detalle (DEC-026): no da error, da un total inflado. Ningún test de una sola columna lo detecta, y comparar dos tablas que cuentan los mismos viajes por caminos distintos (por zona y por día) sí. En el mismo lab se rompió a propósito otra regla (`accepted_values` de `zone_type`, sin `Airport`) para ver cómo avisa dbt: 1 error, y 4 de 4 en verde al arreglarla.
+
+**Conclusión:** Si dos tablas cuentan lo mismo por caminos distintos, escribir un test que compare sus totales. Cuando un test falla, decidir primero si está mal el dato o la regla, y nunca aflojar una regla solo para que pase.
+
+**Código afectado:** `nivel-4/dbt_project/tests/assert_same_total_trips.sql` (commit `6bda19a`).
+
+---
+
+## DEC-028: Documentación dbt servida desde el Codespace, sin publicar puertos
+
+**Área:** transversal | **Fase:** nivel-4, Lab 3 | **Fecha:** 2026-12-09 | **Estado:** Vigente
+
+**Decisión:** Generar la página con `docker exec dbt dbt docs generate` y servirla desde la terminal del Codespace con `python3 -m http.server 9090 --bind 127.0.0.1 --directory target`. El puerto 9090 se reenvía como privado y se cierra con `Ctrl + C`.
+
+**Alternativa descartada:** Publicar un puerto del contenedor `dbt` en `docker-compose.yml` y usar `dbt docs serve`, como el material (`localhost:9090`).
+
+**Por qué la descartamos:** El servicio `dbt` no publica puertos y queda prendido con `sleep infinity`; publicar uno exige recrear el contenedor y cambiar la infraestructura para una página que se mira de vez en cuando. La carpeta `target/` está montada en el Codespace, así que alcanza con servirla desde ahí. Con `127.0.0.1` y el puerto privado, la página no queda abierta a internet.
+
+**Conclusión:** Servir la documentación solo mientras se la mira, en `127.0.0.1` y con el puerto reenviado como privado. Volver a correr `dbt docs generate` después de cambiar modelos o descripciones.
+
+---
