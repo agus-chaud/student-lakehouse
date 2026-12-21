@@ -316,7 +316,7 @@ services:
     restart: always
 
   flink-jobmanager:
-    image: flink:latest
+    image: flink:2.2.0
     container_name: flink-jobmanager
     profiles:
       - level-5
@@ -325,12 +325,14 @@ services:
     ports:
       - "8081:8081"
     command: jobmanager
+    volumes:
+      - ./nivel-5/jars/flink-sql-connector-kafka-5.0.0-2.2.jar:/opt/flink/lib/flink-sql-connector-kafka-5.0.0-2.2.jar:ro
     environment:
       - JOB_MANAGER_RPC_ADDRESS=flink-jobmanager
     restart: always
 
   flink-taskmanager:
-    image: flink:latest
+    image: flink:2.2.0
     container_name: flink-taskmanager
     profiles:
       - level-5
@@ -338,6 +340,8 @@ services:
       - flink-jobmanager
       - kafka
     command: taskmanager
+    volumes:
+      - ./nivel-5/jars/flink-sql-connector-kafka-5.0.0-2.2.jar:/opt/flink/lib/flink-sql-connector-kafka-5.0.0-2.2.jar:ro
     environment:
       - JOB_MANAGER_RPC_ADDRESS=flink-jobmanager
     restart: always
