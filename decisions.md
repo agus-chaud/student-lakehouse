@@ -54,7 +54,7 @@ los dos archivos.
 | Explicar por qué marzo descarta el 15,2 % de los viajes contra el 8,1 % de enero (revisar `pipeline_runs` en los 12 meses) | calidad-datos |
 | Alertas cuando una etapa queda en `failed` (hoy solo se registra en `pipeline_runs`) | despliegue |
 | Tests automatizados del pipeline (hoy se valida por conteos y comparación entre versiones) | transversal |
-| Servicios sin usar en `docker-compose.yml` (Kafka, Flink, Spark): quitarlos o dejarlos para los niveles siguientes | setup |
+| Servicios sin usar en `docker-compose.yml` (Zookeeper, Spark): quitarlos o dejarlos para los niveles siguientes | setup |
 
 ---
 

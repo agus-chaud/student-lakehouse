@@ -1,6 +1,6 @@
 # Estado del proyecto — Student Lakehouse
 
-*Actualizado: 2026-12-09. Pipeline Polars en Airflow, mensual, con backfill de 2024, prueba de falla real y registro de ejecuciones (nivel-2). Regla de período en Silver y análisis OLAP con DuckDB y Arrow, con benchmark contra PostgreSQL (nivel-3). Modelos y tests con dbt encima de Gold (nivel-4).*
+*Actualizado: 2026-12-21. Pipeline Polars en Airflow, mensual, con backfill de 2024, prueba de falla real y registro de ejecuciones (nivel-2). Regla de período en Silver y análisis OLAP con DuckDB y Arrow, con benchmark contra PostgreSQL (nivel-3). Modelos y tests con dbt encima de Gold (nivel-4). Streaming con Kafka y Flink (nivel-5).*
 
 Bitácora técnica: qué hay hoy, qué se decidió y qué se midió. Para una vista general del proyecto, ver el `README.md`.
 
@@ -14,6 +14,7 @@ Bitácora técnica: qué hay hoy, qué se decidió y qué se midió. Para una vi
 - **Datos cargados:** todo 2024 (12 meses, 35.634.338 viajes válidos) en Bronze, Silver y Gold (MinIO) y en las 6 tablas Gold de PostgreSQL, con columnas `year` y `month`. Reprocesado el 2026-12-03 con la regla de período de Silver (sección 6).
 - **Registro de ejecuciones:** tabla `pipeline_runs` en PostgreSQL, una fila por etapa (sección 5).
 - **Capa dbt:** `nivel-4/dbt_project/`, 11 modelos sobre las 6 tablas Gold y 21 tests en verde (sección 7).
+- **Streaming:** `nivel-5/`, una semana de `gold_hourly_demand` por Kafka hasta `stream_sink`, con sumas por ventana en Flink (sección 8). Se prende a mano, no corre siempre.
 - **DAGs retirados (2026-11-30):** `etl_pipeline_v2` (pandas, 1 tarea), `etl_pipeline` (pandas, 3 tareas, diario) y `etl_fase2_monolith`, junto con su código en `dags/etl_pipeline_v2/`. Siguen en el historial de Git; el pipeline pandas original vive en `nivel-1/`.
 
 ## 2. Un mes por ejecución (Fase 3)
@@ -138,7 +139,27 @@ Todo en `nivel-4/`. dbt corre en el contenedor `dbt` (perfil `level-4` de `docke
 - **Documentación y linaje:** `docker exec dbt dbt docs generate` y, desde `nivel-4/dbt_project`, `python3 -m http.server 9090 --bind 127.0.0.1 --directory target`, con el puerto reenviado como privado.
 - Decisiones: DEC-024 a DEC-028.
 
-## 8. Cómo ejecutarlo
+## 8. Nivel-5: streaming con Kafka y Flink
+
+Todo en `nivel-5/`. Los servicios usan el perfil `level-5` de `docker-compose.yml`.
+
+| Pieza | Qué es | Detalle |
+|---|---|---|
+| Kafka | `apache/kafka:4.2.0`, sin Zookeeper | `localhost:9092` desde la terminal, `kafka:29092` desde los contenedores |
+| Topic | `taxi-trips` | 1 partición; key = fecha del viaje |
+| Producer | `streaming/producer.py` | Lee la semana del 1 al 7 de enero de 2024: 168 filas, 559.615 viajes. Sale con error si falta entregar algún evento |
+| Consumer | `streaming/consumer.py` | Guarda en `stream_sink` y después anota el offset en Kafka (sin anotación automática) |
+| Flink | `flink:2.2.0` + conector de Kafka `5.0.0-2.2` | `flink/trips_per_window.sql`: ventanas de 30 segundos por hora de llegada, no por hora del viaje |
+
+- **Sin perder ni duplicar:** la clave de `stream_sink` es topic + partición + offset, con `ON CONFLICT DO NOTHING`.
+- **Prueba de corte:** consumer frenado después del offset 18; al volver siguió en el 19. También se probó matándolo de golpe y haciéndole releer 3 eventos: los descartó por repetidos.
+- **Prueba completa (2026-12-21):** Flink, consumer y producer a la vez. 168 eventos guardados, 168 sumados en Flink y 0 horas distintas contra `gold_hourly_demand` (`labs/project_final.sql`).
+- **Reinicio sin explicar:** en esa prueba Kafka recibió un `SIGTERM` que no vino de Docker y se reinició solo, justo antes de que el producer empezara a mandar. El producer reintentó y entregó todo. La causa no se encontró.
+- **Para repetir la prueba** hay que vaciar el topic **y** `stream_sink`: al recrear el topic los offsets vuelven a 0, y la tabla tomaría los eventos nuevos por repetidos.
+- **Memoria:** con Airflow, Kafka y Flink prendidos quedan entre 1 y 2 GB libres de 8.
+- Decisión: DEC-029.
+
+## 9. Cómo ejecutarlo
 
 1. `cp .env.example .env` y completar las contraseñas.
 2. Si la imagen no existe (Codespace nuevo): `docker build -t airflow-polars:latest -f nivel-2/airflow-image/Dockerfile nivel-2/airflow-image/`.
@@ -147,8 +168,9 @@ Todo en `nivel-4/`. dbt corre en el contenedor `dbt` (perfil `level-4` de `docke
 5. **Antes de apagar el Codespace:** `scripts/lakehouse.sh down`. **Al prenderlo:** `scripts/lakehouse.sh up`. El Codespace corre Docker dentro de un contenedor (docker-in-docker): si se apaga sin detener los servicios, Docker muere de golpe y al volver algunos contenedores pueden no arrancar (código 128, visto en MinIO y en el worker el 2026-12-02, con errores `layer not mounted` en `/tmp/dockerd.log`). Con el apagado prolijo, el arranque siguiente quedó limpio. `up` es idempotente.
 6. Revisar el registro: `docker exec postgres-container psql -U postgres -c "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 10;"`.
 7. dbt (no lo incluye `lakehouse.sh`): `docker compose --profile level-4 up -d dbt`, después `docker exec dbt dbt build`; para apagarlo, `docker stop dbt`.
+8. Streaming (tampoco lo incluye `lakehouse.sh`): pasos en el `README.md`. Antes de `lakehouse.sh down`: `docker stop flink-taskmanager flink-jobmanager kafka`. Kafka no tiene volumen: si se recrea el contenedor, volver a correr `bash nivel-5/init_kafka_topics.sh`.
 
-## 9. Mapa de carpetas
+## 10. Mapa de carpetas
 
 | Ruta | Contenido |
 |---|---|
@@ -163,13 +185,17 @@ Todo en `nivel-4/`. dbt corre en el contenedor `dbt` (perfil `level-4` de `docke
 | `nivel-3/benchmark_duckdb_vs_postgres/` | Benchmark de los dos motores y desglose red / lectura / motor |
 | `nivel-4/dbt_project/` | Proyecto dbt: modelos, tests y descripciones |
 | `nivel-4/labs/project_final.sql` | Tres consultas de negocio sobre los marts |
+| `nivel-5/streaming/` | Producer y consumer de Kafka |
+| `nivel-5/flink/` | Consulta de Flink por ventanas |
+| `nivel-5/labs/project_final.sql` | Comparación de `stream_sink` con la tabla original |
 | `decisions.md`, `decisions_detalle.md` | Registro de decisiones técnicas (resumen y detalle) |
 | `config/` | Variables de entorno de los servicios |
 
-## 10. Pendientes
+## 11. Pendientes
 
 - **Rango hasta diciembre de 2024.** Para meses nuevos: ampliar `end_date` y, idealmente, un sensor que espere el archivo (la fuente publica con ~2 meses de demora).
 - **Investigar el 15,2 % de descartes de marzo** (contra 8,1 % en enero) con `pipeline_runs` sobre los 12 meses.
 - **Sin tests automatizados** del pipeline de Python (los datos Gold sí tienen tests de dbt).
 - **dbt no corre después de Airflow:** si se recarga un mes, hay que correr `dbt build` a mano. Tampoco está en `lakehouse.sh`.
-- **Servicios sin usar** en `docker-compose.yml` (Kafka, Flink, Spark), de otros niveles del curso.
+- **Servicios sin usar** en `docker-compose.yml` (Zookeeper, Spark), del material del curso.
+- **Kafka sin volumen y con un solo broker:** alcanza para practicar, no para producción.
