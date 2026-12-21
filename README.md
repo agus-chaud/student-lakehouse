@@ -1,15 +1,21 @@
 # Pipeline de datos de taxis de NYC
 
-Pipeline batch que convierte los viajes crudos de taxis amarillos de Nueva York en tablas listas para responder preguntas de negocio: **¿en qué horarios se concentra la demanda?, ¿qué zonas y rutas mueven más viajes e ingresos?, ¿cómo cambian las propinas según la forma de pago?**, etc.
+**Pipeline que procesó los 35,6 millones de viajes en taxi de Nueva York de 2024, mes a mes. Si un mes se vuelve a correr, no se pierde ni se duplica nada.**
 
-Cada mes de datos llega  de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: 35.634.338 viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**. Para analizarlos sin cargarlos en ninguna base, se consultan los Parquet directo con **DuckDB**. Encima de las tablas Gold, **dbt** arma las tablas que se consultan, con 21 tests que avisan si un dato o un cruce sale mal. Además, una parte de práctica en **streaming** pasa una semana de viajes por **Kafka** y **Flink**.
+`Python` · `Polars` · `Airflow` · `dbt` · `DuckDB` · `PostgreSQL` · `MinIO (compatible con S3)` · `Kafka` · `Flink SQL` · `Docker`
+
+- **Problema:** los datos crudos llegan en archivos mensuales con errores, y un script único obliga a empezar de cero cuando algo falla.
+- **Solución:** un pipeline de 3 capas que limpia, resume y carga cada mes, reintenta solo la etapa que falló y registra cada ejecución.
+- **Resultado:** todo 2024 en unos 5 minutos, con 36 de 36 tareas en verde y 21 tests de dbt sobre las tablas finales.
+
+Responde preguntas como en qué horarios se concentra la demanda, qué zonas y rutas generan más ingresos y cómo cambian las propinas según la forma de pago.
 
 ## Hallazgos clave
 
 - **Todo 2024 en ~5 minutos:** 12 ejecuciones mensuales, **36 de 36 tareas en verde**.
 - **Polars contra pandas, medido:** en la limpieza, **~25 % más rápido y ~30 % menos memoria** sobre 2,7 M de viajes.
 - **Un bug que encontré:** pandas convertía en nulo una zona llamada literalmente **"N/A"** y perdía **9.101 viajes** en el análisis de rutas.
-- **encontré 414 viajes fuera de su mes:** el archivo de cada mes traía viajes con fechas de 2002 a 2026, y por eso 2024 tenía **419 días** en Gold. Una regla nueva en Silver los descarta; tras reprocesar el año quedan **366 días**.
+- **Encontré 414 viajes fuera de su mes:** el archivo de cada mes traía viajes con fechas de 2002 a 2026, y por eso 2024 tenía **419 días** en Gold. Una regla nueva en Silver los descarta; tras reprocesar el año quedan **366 días**.
 - **Analizar sin cargar:** DuckDB responde 5 preguntas sobre los 35,6 M de viajes en **~3 s**, leyendo los Parquet donde están. En un ranking de 306 mil filas fue **~20 veces más rápido** que PostgreSQL, que se quedaba sin memoria para ordenar y usaba el disco.
 - **Los aeropuertos: 9 % de los viajes, 23 % de los ingresos.** Con dbt clasifiqué cada zona y crucé: un viaje desde un aeropuerto deja **~77 USD**, contra **~24 USD** en la ciudad. Son viajes más largos, no más caros por milla.
 - **Streaming sin perder ni duplicar:** frené el consumer de Kafka a mitad de camino y retomó donde iba. En la prueba completa, los **559.615 viajes** de la semana coincidieron con la tabla original, **hora por hora**.
@@ -84,8 +90,8 @@ Migré la transformación a Polars midiendo las dos versiones. La carga sigue co
 Al pasar el DAG a mensual, Airflow no creó ninguna ejecución de 2024. El catchup arranca desde la **última ejecución registrada**, y la versión diaria anterior ya había corrido después del fin del rango.
 **Por qué:** en vez de borrar el historial de Airflow, lancé un backfill explícito de los 12 meses.
 
-### 6. Secretos fuera del repo
-El `.env` sale de Git y queda un `.env.example` sin valores. Si falta una credencial, el pipeline frena con un mensaje claro.
+### 6. El `.env` fuera del repo
+El `.env` sale de Git y queda un `.env.example` sin valores. Si falta una credencial, el pipeline frena con un mensaje claro. Los archivos de `config/` sí están en Git: traen solo claves de práctica para los contenedores locales.
 **Por qué:** las credenciales no se versionan. Las versiones viejas siguen en el historial; como son de contenedores locales de práctica, no las roté.
 
 ### 7. Registro de ejecuciones (observabilidad)
