@@ -2,18 +2,17 @@
 
 Pipeline batch que convierte los viajes crudos de taxis amarillos de Nueva York en tablas listas para responder preguntas de negocio: **¿en qué horarios se concentra la demanda?, ¿qué zonas y rutas mueven más viajes e ingresos?, ¿cómo cambian las propinas según la forma de pago?**, etc.
 
-Cada mes de datos llega solo a esas tablas, de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: 35.634.338 viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**. Para analizarlos sin cargarlos en ninguna base, se consultan los Parquet directo con **DuckDB**. Encima de las tablas Gold, **dbt** arma las tablas que se consultan, con 21 tests que avisan si un dato o un cruce sale mal. Además, una parte de práctica en **streaming** pasa una semana de viajes por **Kafka** y **Flink**.
+Cada mes de datos llega  de forma **automática, verificable y repetible**. Si algo falla en cualquier punto, se reintenta sin perder ni duplicar nada, y cada etapa deja registro de cómo le fue. Hoy tiene cargado **todo 2024: 35.634.338 viajes**, procesados mes a mes con **Polars**, guardados en **MinIO** y **PostgreSQL** y orquestados con **Airflow**. Para analizarlos sin cargarlos en ninguna base, se consultan los Parquet directo con **DuckDB**. Encima de las tablas Gold, **dbt** arma las tablas que se consultan, con 21 tests que avisan si un dato o un cruce sale mal. Además, una parte de práctica en **streaming** pasa una semana de viajes por **Kafka** y **Flink**.
 
 ## Hallazgos clave
 
 - **Todo 2024 en ~5 minutos:** 12 ejecuciones mensuales, **36 de 36 tareas en verde**.
 - **Polars contra pandas, medido:** en la limpieza, **~25 % más rápido y ~30 % menos memoria** sobre 2,7 M de viajes.
-- **Un bug silencioso, encontrado comparando versiones:** pandas convertía en nulo una zona llamada literalmente **"N/A"** y perdía **9.101 viajes** en el análisis de rutas.
-- **Probado con una falla real:** apagué el almacenamiento a mitad de una ejecución; Airflow reintentó solo a los 2 minutos y los conteos quedaron idénticos (**747 filas / 3.036.554 viajes** en marzo, en ese momento), sin duplicados.
-- **414 viajes fuera de su mes, encontrados analizando:** el archivo de cada mes traía viajes con fechas de 2002 a 2026, y por eso 2024 tenía **419 días** en Gold. Una regla nueva en Silver los descarta; tras reprocesar el año quedan **366 días**.
-- **Analizar sin cargar, medido:** DuckDB responde 5 preguntas sobre los 35,6 M de viajes en **~3 s**, leyendo los Parquet donde están. En un ranking de 306 mil filas fue **~20 veces más rápido** que PostgreSQL, que se quedaba sin memoria para ordenar y usaba el disco.
+- **Un bug que encontré:** pandas convertía en nulo una zona llamada literalmente **"N/A"** y perdía **9.101 viajes** en el análisis de rutas.
+- **encontré 414 viajes fuera de su mes:** el archivo de cada mes traía viajes con fechas de 2002 a 2026, y por eso 2024 tenía **419 días** en Gold. Una regla nueva en Silver los descarta; tras reprocesar el año quedan **366 días**.
+- **Analizar sin cargar:** DuckDB responde 5 preguntas sobre los 35,6 M de viajes en **~3 s**, leyendo los Parquet donde están. En un ranking de 306 mil filas fue **~20 veces más rápido** que PostgreSQL, que se quedaba sin memoria para ordenar y usaba el disco.
 - **Los aeropuertos: 9 % de los viajes, 23 % de los ingresos.** Con dbt clasifiqué cada zona y crucé: un viaje desde un aeropuerto deja **~77 USD**, contra **~24 USD** en la ciudad. Son viajes más largos, no más caros por milla.
-- **Streaming sin perder ni duplicar, probado:** frené el consumer de Kafka a mitad de camino y retomó donde iba. En la prueba completa, los **559.615 viajes** de la semana coincidieron con la tabla original, **hora por hora**.
+- **Streaming sin perder ni duplicar:** frené el consumer de Kafka a mitad de camino y retomó donde iba. En la prueba completa, los **559.615 viajes** de la semana coincidieron con la tabla original, **hora por hora**.
 
 ## El problema
 
