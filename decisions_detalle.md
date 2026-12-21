@@ -482,3 +482,19 @@ Filas de Python es 15× más lento y usa 9× más RAM; con el año completo nece
 **Conclusión:** Servir la documentación solo mientras se la mira, en `127.0.0.1` y con el puerto reenviado como privado. Volver a correr `dbt docs generate` después de cambiar modelos o descripciones.
 
 ---
+
+## DEC-029: Kafka con versión fija y sin Zookeeper
+
+**Área:** despliegue | **Fase:** nivel-5, Lab 1 | **Fecha:** 2026-12-21 | **Estado:** Vigente
+
+**Decisión:** El servicio `kafka` usa `apache/kafka:4.2.0`, no depende de `zookeeper` y anuncia dos direcciones: `localhost:9092` para los scripts de la terminal y `kafka:29092` para los contenedores (Flink).
+
+**Alternativa descartada:** Dejar `apache/kafka:latest` con Zookeeper prendido y una sola dirección, como venía en `docker-compose.yml`.
+
+**Por qué la descartamos:** `latest` puede traer otra versión sin aviso (mismo riesgo que DEC-024). Kafka 4 se coordina solo, así que Zookeeper ocuparía memoria sin que nadie lo use. Y con una sola dirección `localhost`, un contenedor que quisiera leer eventos se conectaría a sí mismo (misma lógica que DEC-005).
+
+**Conclusión:** Fijar la versión, no levantar servicios que nadie usa y dar a los contenedores una dirección propia. El servicio `zookeeper` sigue definido en `docker-compose.yml`, por eso se prende solo Kafka: `docker compose --profile level-5 up -d kafka`.
+
+**Código afectado:** `docker-compose.yml`, `nivel-5/init_kafka_topics.sh`.
+
+---

@@ -42,6 +42,7 @@ los dos archivos.
 | DEC-026 | modelado | Modelos dbt por mes y `zone_type` (aeropuerto, ciudad, otro) en vez del cruce día × zona y el borough del curso |
 | DEC-027 | calidad-datos | Test propio que exige que los dos marts sumen los mismos viajes (35.634.338), en vez del de viajes <= 0 del curso |
 | DEC-028 | transversal | Documentación dbt servida desde el Codespace en el puerto privado 9090, sin publicar puertos en `docker-compose.yml` |
+| DEC-029 | despliegue | Kafka con versión fija (`apache/kafka:4.2.0`), sin Zookeeper y con dos direcciones |
 
 ---
 
@@ -116,5 +117,7 @@ los dos archivos.
 **DEC-027 — Test propio: los marts suman lo mismo.** `assert_same_total_trips` falla si `fct_zone_performance` y `fct_daily_summary` no suman los mismos viajes (hoy, 35.634.338 en los dos). **Por qué:** una fila repetida en un cruce no da error, da un número inflado; el test del curso (días con viajes <= 0) no lo detecta. **Regla:** si dos tablas cuentan lo mismo de distinta forma, escribir un test que compare sus totales.
 
 **DEC-028 — Documentación dbt sin publicar puertos.** La página se genera con `dbt docs generate` y se sirve desde el Codespace con `python3 -m http.server 9090 --bind 127.0.0.1 --directory target`, en un puerto privado. **Por qué:** el contenedor `dbt` no publica puertos; publicar uno en `docker-compose.yml` cambia la infraestructura para algo que se mira de vez en cuando. **Regla:** servir la documentación solo cuando se la mira, en `127.0.0.1` y con el puerto reenviado como privado.
+
+**DEC-029 — Kafka con versión fija y sin Zookeeper.** Se usa `apache/kafka:4.2.0`, con una dirección para la terminal (`localhost:9092`) y otra para los contenedores (`kafka:29092`). **Por qué:** `latest` puede cambiar sin aviso, y Kafka 4 ya no usa Zookeeper. **Regla:** no levantar servicios que nadie usa.
 
 ---
